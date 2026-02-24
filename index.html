@@ -1,0 +1,383 @@
+<!--
+
+(c) 2026 pref-fukui-chemistry
+ABCA (FCC) Structure Learning Lab
+
+【利用規約】
+
+本教材は教育目的での利用に限り、自由に配布・活用いただけます。
+
+有料での二次販売、およびあたかも自作であるかのような名義での公開・配布を固く禁止します。
+
+本アプリの使用により生じたいかなる損害についても、制作者は一切の責任を負いません。
+
+
+-->
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>ABCA (FCC) Structure Learning Lab</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #fff; touch-action: none; font-family: sans-serif; }
+        #ui { position: absolute; top: 10px; left: 10px; background: rgba(255,255,255,0.95); padding: 10px; border-radius: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.2); z-index: 1000; width: 220px; font-size: 12px; max-height: 95vh; overflow-y: auto; transition: all 0.3s ease; }
+        #ui.minimized { width: 100px; padding: 6px; overflow: hidden; height: auto; }
+        #ui.minimized .section, #ui.minimized .reset-btn { display: none; }
+        #toggleBtn { background: #666; color: #fff; margin-bottom: 8px; padding: 4px; cursor: pointer; border: none; border-radius: 4px; font-size: 10px; width: 100%; }
+        .section { margin-bottom: 8px; border-bottom: 1px solid #ccc; padding-bottom: 5px; }
+        .title { font-weight: bold; color: #0078d4; display: block; margin-bottom: 3px; }
+        .btn-group { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; align-items: center; }
+        button { flex: 1; padding: 6px; cursor: pointer; border: 1px solid #bbb; background: #fff; border-radius: 4px; font-size: 10px; font-weight: bold; }
+        button.active { background: #0078d4; color: #fff; border-color: #005a9e; }
+        .count-display { font-family: monospace; font-weight: bold; width: 20px; text-align: center; }
+        .color-p { width: 25px; height: 25px; border: 2px solid #fff; box-shadow: 0 0 2px #000; cursor: pointer; border-radius: 50%; }
+        .color-p.active { border: 2px solid #000; transform: scale(1.1); }
+        .reset-btn { background: #ff4757; color: white; border: none; width: 100%; padding: 10px; margin-top: 5px; border-radius: 4px; font-weight: bold; }
+        .full-btn { width: 100%; margin-top: 4px; }
+
+        /* 右下の権利表記スタイル */
+        #copyright-tag {
+            position: fixed;
+            bottom: 5px;
+            right: 10px;
+            font-size: 10px;
+            color: #ccc;
+            pointer-events: none;
+            z-index: 999;
+            user-select: none;
+        }
+    </style>
+</head>
+<body>
+
+<div id="ui">
+    <button id="toggleBtn" onclick="toggleUI()">操作パネルをたたむ</button>
+    <div class="section">
+        <span class="title">1. 全体の広がり</span>
+        <div class="btn-group"> 平面: <button onclick="changeGrid('range', -1)">-</button><span id="val-range" class="count-display">1</span><button onclick="changeGrid('range', 1)">+</button></div>
+        <div class="btn-group"> 積層: <button onclick="changeGrid('y', -1)">-</button><span id="val-y" class="count-display">1</span><button onclick="changeGrid('y', 1)">+</button></div>
+    </div>
+    <div class="section">
+        <span class="title">2. 中間層モード (1x1時のみ)</span>
+        <div class="btn-group"> B層: <button id="b3" class="active" onclick="setLayerMode('B', 3)">3</button><button id="b6" onclick="setLayerMode('B', 6)">6</button></div>
+        <div class="btn-group"> C層: <button id="c3" class="active" onclick="setLayerMode('C', 3)">3</button><button id="c6" onclick="setLayerMode('C', 6)">6</button></div>
+    </div>
+    <div class="section">
+        <span class="title">3. 切断機能</span>
+        <button id="cutUD" onclick="toggleCut('UD')">上下面: OFF</button>
+        <button id="cutSide" onclick="toggleCut('Side')" style="margin-top:4px;">側面(六角柱): OFF</button>
+    </div>
+    <div class="section">
+        <span class="title">4. fcc抽出</span>
+        <button id="fccBtn" onclick="toggleFcc()">上下端A層1原子: OFF</button>
+    </div>
+    <div class="section">
+        <span class="title">5. ペイント設定</span>
+        <div class="btn-group" id="palette">
+            <div class="color-p active" id="p-blue" style="background:#1e90ff;" data-col="0x1e90ff"></div>
+            <div class="color-p" id="p-red" style="background:#ff4757;" data-col="0xff4757"></div>
+            <div class="color-p" id="p-yellow" style="background:#ffda79;" data-col="0xffda79"></div>
+            <div class="color-p" id="p-silver" style="background:#d1d8e0;" data-col="0xd1d8e0"></div>
+        </div>
+        <button id="layerColorBtn" class="full-btn" onclick="toggleLayerColorMode()" style="margin-top:8px;">層別色分け: OFF</button>
+    </div>
+    <button class="reset-btn" onclick="resetAll()">全リセット</button>
+</div>
+
+<div id="copyright-tag">© 2026 pref-fukui-chemistry | ABCA (FCC) Lab</div>
+
+<script type="importmap">
+{
+    "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+}
+</script>
+
+<script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const isTouchDevice = (('ontouchstart' in window) || (navigator.maxTouchPoints > 0));
+    const isIPad = /iPad|Macintosh/i.test(navigator.userAgent) && isTouchDevice;
+    const deviceMode = (isIPad || isTouchDevice) ? 'iPad' : 'PC';
+
+    const R = 1.0, a = 2.0, layerH = Math.sqrt(2/3) * a, sqrt3 = Math.sqrt(3);
+    const SNAP_THRESHOLD = R * 1.2;
+    let scene, camera, renderer, controls, headlight;
+    let atomGroups = [], selectedColor = 0x1e90ff;
+    let config = { range: 1, y: 1, B: 3, C: 3, fcc: false, cutUD: false, cutSide: false, layerColorMode: false };
+    const globalPlanes = [];
+    let atomColorMap = new Map();
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+    let draggedAtom = null, dragPlane = new THREE.Plane(), dragOffset = new THREE.Vector3(), mouseDownPos = new THREE.Vector2();
+
+    init();
+
+    function init() {
+        scene = new THREE.Scene(); scene.background = new THREE.Color(0xffffff);
+        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.localClippingEnabled = true;
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        document.body.appendChild(renderer.domElement);
+
+        camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(18, 15, 18);
+
+        controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        headlight = new THREE.DirectionalLight(0xffffff, 2.5);
+        scene.add(headlight);
+        scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+
+        createModel();
+        adjustCamera(); 
+        setupEvents();
+        window.addEventListener('resize', onResize);
+        animate();
+    }
+
+    window.toggleUI = function() {
+        const ui = document.getElementById('ui');
+        ui.classList.toggle('minimized');
+        document.getElementById('toggleBtn').innerText = ui.classList.contains('minimized') ? '操作パネル' : '操作パネルをたたむ';
+    };
+
+    function adjustCamera() {
+        const totalHeight = (config.y * 3) * layerH;
+        const maxDim = Math.max(a * config.range * 1.5, totalHeight / 2);
+        const idealDist = maxDim * 3.5 + 8;
+        const dir = new THREE.Vector3(); 
+        camera.getWorldDirection(dir).negate();
+        const center = new THREE.Vector3(0, totalHeight / 2, 0);
+        camera.position.copy(center).add(dir.multiplyScalar(idealDist));
+        controls.target.copy(center);
+        controls.update();
+    }
+
+    function createModel() {
+        atomGroups.forEach(obj => scene.remove(obj));
+        atomGroups = [];
+        updateGlobalPlanes();
+        const totalLayers = config.y * 3;
+        for (let i = 0; i <= totalLayers; i++) {
+            const y = i * layerH;
+            const lIdx = i % 3;
+            if (lIdx === 0) drawLayerA(y, `A_${i}`, (i === 0 || i === totalLayers));
+            else if (lIdx === 1) drawLayerBC(y, 'B', i);
+            else drawLayerBC(y, 'C', i);
+        }
+    }
+
+    function updateGlobalPlanes() {
+        globalPlanes.length = 0;
+        const distSide = a * config.range * (sqrt3 / 2);
+        if (config.cutUD) {
+            globalPlanes.push(new THREE.Plane(new THREE.Vector3(0, -1, 0), (config.y * 3) * layerH));
+            globalPlanes.push(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
+        }
+        if (config.cutSide) {
+            for (let i = 0; i < 6; i++) {
+                const ang = (i * 60 + 30) * Math.PI / 180;
+                globalPlanes.push(new THREE.Plane(new THREE.Vector3(-Math.cos(ang), 0, -Math.sin(ang)), distSide));
+            }
+        }
+    }
+
+    function addAtom(x, y, z, layer, id) {
+        const group = new THREE.Group();
+        group.position.set(x, y, z);
+        const atomId = `${layer}_${id}`;
+        group.userData = { originalPos: new THREE.Vector3(x, y, z), layer: layer, atomId: atomId };
+        let displayColor = atomColorMap.has(atomId) ? atomColorMap.get(atomId) : 0x1e90ff;
+        if (config.layerColorMode) {
+            if (layer.startsWith('A')) displayColor = 0x1e90ff;
+            else if (layer.startsWith('B')) displayColor = 0xff4757;
+            else if (layer.startsWith('C')) displayColor = 0xffda79;
+        }
+        const localPlanes = globalPlanes.map(p => p.clone());
+        const bodyMat = new THREE.MeshStandardMaterial({ color: displayColor, roughness: 0.3, clippingPlanes: localPlanes });
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(R, 32, 32), bodyMat);
+        mesh.userData.isBody = true;
+        group.add(mesh);
+        localPlanes.forEach(p => {
+            const cap = new THREE.Mesh(new THREE.CircleGeometry(R, 32), new THREE.MeshStandardMaterial({ color: displayColor, clippingPlanes: localPlanes, side: THREE.DoubleSide }));
+            cap.userData.isCap = true; cap.raycast = () => {}; group.add(cap);
+        });
+        scene.add(group); atomGroups.push(group); updateAtomCap(group);
+    }
+
+    function updateAtomCap(group) {
+        const bodyMesh = group.children.find(c => c.userData.isBody);
+        if(!bodyMesh) return;
+        const localPlanes = bodyMesh.material.clippingPlanes;
+        const offset = group.position.clone().sub(group.userData.originalPos);
+        const caps = group.children.filter(c => c.userData.isCap);
+        localPlanes.forEach((lp, i) => {
+            const gp = globalPlanes[i]; lp.constant = gp.constant + offset.dot(gp.normal);
+            const cap = caps[i]; if(!cap) return;
+            const dist = lp.distanceToPoint(group.position);
+            if (Math.abs(dist) < R) {
+                cap.visible = true; const r = Math.sqrt(Math.max(0, R * R - dist * dist));
+                cap.scale.set(r, r, 1); cap.position.set(0, 0, 0).addScaledVector(lp.normal, -dist + 0.001);
+                cap.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), lp.normal.clone().negate());
+            } else cap.visible = false;
+        });
+    }
+
+    function drawLayerA(y, type, isEdge) {
+        const r = config.range;
+        if (config.fcc && isEdge) { 
+            const q = 0, s = 0; // 最小限の修正：ID生成の変数を明示
+            addAtom(0, y, 0, type, `q${q}s${s}`); 
+            return; 
+        }
+        for (let q = -r; q <= r; q++) {
+            for (let s = -r; s <= r; s++) {
+                if (Math.abs(-q - s) <= r) addAtom(a * (q + s / 2), y, a * (sqrt3 / 2 * s), type, `q${q}s${s}`);
+            }
+        }
+    }
+
+    function drawLayerBC(y, type, layerIdx) {
+        const r = config.range;
+        const isB = (type === 'B');
+        if (config.range === 1 && config.y === 1) {
+            const offset = isB ? 0 : Math.PI;
+            const r1 = a / sqrt3, r2 = a * sqrt3 / 3 * 2;
+            const ids3 = isB ? ["q0s0", "q-1s0", "q0s-1"] : ["q0s0", "q0s-1", "q1s-1"];
+            const ids6 = isB ? ["q0s1", "q1s-1", "q-1s1"] : ["q-1s0", "q1s0", "q0s1"];
+            for (let i = 0; i < 3; i++) {
+                addAtom(r1 * Math.cos((i * 2 * Math.PI / 3) + offset + Math.PI/2), y, r1 * Math.sin((i * 2 * Math.PI / 3) + offset + Math.PI/2), `${type}_${layerIdx}`, ids3[i]);
+            }
+            if (config[type] === 6) {
+                for (let i = 0; i < 3; i++) {
+                    addAtom(r2 * Math.cos((i * 2 * Math.PI / 3) + offset - Math.PI/2), y, r2 * Math.sin((i * 2 * Math.PI / 3) + offset - Math.PI/2), `${type}_${layerIdx}`, ids6[i]);
+                }
+            }
+            return;
+        }
+        const limitSide = a * r * (sqrt3 / 2);
+        for (let q = -r - 1; q <= r + 1; q++) {
+            for (let s = -r - 1; s <= r + 1; s++) {
+                const bx = isB ? a * (q + s / 2 + 1/2) : a * (q + s / 2);
+                const bz = isB ? a * (sqrt3 / 2 * s + sqrt3 / 6) : a * (sqrt3 / 2 * s + sqrt3 / 3);
+                let inside = true;
+                for (let i = 0; i < 6; i++) {
+                    const ang = (i * 60 + 30) * Math.PI / 180;
+                    const nx = Math.cos(ang), nz = Math.sin(ang);
+                    if (bx * nx + bz * nz > limitSide + 0.01) { inside = false; break; }
+                }
+                if (inside) addAtom(bx, y, bz, `${type}_${layerIdx}`, `q${q}s${s}`);
+            }
+        }
+    }
+
+    function setupEvents() {
+        const onDown = (e) => {
+            const cx = e.touches ? e.touches[0].clientX : e.clientX, cy = e.touches ? e.touches[0].clientY : e.clientY;
+            if (e.target.closest('#ui')) return;
+            mouse.x = (cx / window.innerWidth) * 2 - 1; mouse.y = -(cy / window.innerHeight) * 2 + 1;
+            mouseDownPos.copy(mouse); raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(atomGroups, true);
+            if (intersects.length > 0) {
+                let t = intersects[0].object; while(t && t.parent !== scene) t = t.parent;
+                draggedAtom = t; controls.enabled = false;
+                dragPlane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()).negate(), draggedAtom.position);
+                const inter = new THREE.Vector3(); if (raycaster.ray.intersectPlane(dragPlane, inter)) dragOffset.copy(inter).sub(draggedAtom.position);
+            }
+        };
+        const onMove = (e) => {
+            if (!draggedAtom) return;
+            const cx = e.touches ? e.touches[0].clientX : e.clientX, cy = e.touches ? e.touches[0].clientY : e.clientY;
+            mouse.x = (cx / window.innerWidth) * 2 - 1; mouse.y = -(cy / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera);
+            const inter = new THREE.Vector3(); if (raycaster.ray.intersectPlane(dragPlane, inter)) {
+                draggedAtom.position.copy(inter.sub(dragOffset)); updateAtomCap(draggedAtom);
+            }
+        };
+        const onUp = () => {
+            if (!draggedAtom) return;
+            if (mouse.distanceTo(mouseDownPos) < 0.02) {
+                const id = draggedAtom.userData.atomId; atomColorMap.set(id, selectedColor);
+                draggedAtom.children.forEach(c => { if (c.material) c.material.color.setHex(selectedColor); });
+            }
+            if (draggedAtom.position.distanceTo(draggedAtom.userData.originalPos) < SNAP_THRESHOLD) {
+                draggedAtom.position.copy(draggedAtom.userData.originalPos); updateAtomCap(draggedAtom);
+            }
+            draggedAtom = null; controls.enabled = true;
+        };
+        renderer.domElement.addEventListener('pointerdown', onDown);
+        window.addEventListener('pointermove', onMove); window.addEventListener('pointerup', onUp);
+        renderer.domElement.addEventListener('touchstart', (e) => { if(deviceMode === 'iPad') { e.preventDefault(); onDown(e); } }, {passive: false});
+        window.addEventListener('touchmove', (e) => { if(deviceMode === 'iPad') onMove(e); }, {passive: false});
+        window.addEventListener('touchend', () => { if(deviceMode === 'iPad') onUp(); });
+    }
+
+    window.changeGrid = (axis, delta) => {
+        config[axis] = Math.max(1, config[axis] + delta);
+        document.getElementById(`val-${axis}`).innerText = config[axis];
+        createModel();
+        adjustCamera(); 
+    };
+    window.setLayerMode = (l, n) => {
+        config[l] = n;
+        document.querySelectorAll(`button[id^='${l.toLowerCase()}']`).forEach(b => b.classList.remove('active'));
+        document.getElementById(l.toLowerCase() + n).classList.add('active');
+        if (config.range === 1 && config.y === 1) createModel();
+    };
+    window.toggleCut = (t) => {
+        config['cut'+t] = !config['cut'+t];
+        document.getElementById('cut'+t).innerText = (t==='UD'?'上下面':'側面') + ': ' + (config['cut'+t]?'ON':'OFF');
+        document.getElementById('cut'+t).className = (config['cut'+t]?'active':'');
+        createModel();
+    };
+    window.toggleFcc = () => {
+        config.fcc = !config.fcc;
+        document.getElementById('fccBtn').innerText = '上下端A層1原子: ' + (config.fcc?'ON':'OFF');
+        document.getElementById('fccBtn').className = (config.fcc?'active':'');
+        createModel();
+    };
+    window.toggleLayerColorMode = () => {
+        config.layerColorMode = !config.layerColorMode;
+        document.getElementById('layerColorBtn').innerText = '層別色分け: ' + (config.layerColorMode ? 'ON' : 'OFF');
+        document.getElementById('layerColorBtn').className = config.layerColorMode ? 'full-btn active' : 'full-btn';
+        createModel();
+    };
+    window.resetAll = () => {
+        atomColorMap.clear(); selectedColor = 0x1e90ff; config = { range: 1, y: 1, B: 3, C: 3, fcc: false, cutUD: false, cutSide: false, layerColorMode: false };
+        document.getElementById('val-range').innerText = "1"; document.getElementById('val-y').innerText = "1";
+        controls.reset(); 
+        createModel();
+        adjustCamera(); 
+        document.querySelectorAll('button').forEach(b => { if(!['b3', 'c3', 'toggleBtn'].includes(b.id)) b.classList.remove('active'); });
+        document.getElementById('b3').classList.add('active'); document.getElementById('c3').classList.add('active');
+        document.getElementById('cutUD').innerText = '上下面: OFF'; document.getElementById('cutSide').innerText = '側面: OFF';
+        document.getElementById('fccBtn').innerText = '上下端A層1原子: OFF'; document.getElementById('layerColorBtn').innerText = '層別色分け: OFF';
+        document.getElementById('layerColorBtn').className = 'full-btn';
+    };
+
+    document.getElementById('palette').addEventListener('click', (e) => {
+        if (e.target.dataset.col) {
+            selectedColor = parseInt(e.target.dataset.col);
+            document.querySelectorAll('.color-p').forEach(p => p.classList.remove('active')); e.target.classList.add('active');
+        }
+    });
+
+    function onResize() {
+        camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    function animate() {
+        requestAnimationFrame(animate); headlight.position.copy(camera.position);
+        controls.update(); renderer.render(scene, camera);
+    }
+</script>
+</body>
+</html>
